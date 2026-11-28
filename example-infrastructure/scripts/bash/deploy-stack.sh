@@ -14,9 +14,14 @@ echo -e "\n[0/5] Deploying Local Path Provisioner for local storage..."
 kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.30/deploy/local-path-storage.yaml
 
 # 1. Create namespaces
-echo -e "\n[1/5] Creating namespaces (observability, otel-demo)..."
+echo -e "\n[1/6] Creating namespaces (observability, otel-demo, idar)..."
 kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace otel-demo --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace idar --dry-run=client -o yaml | kubectl apply -f -
+kubectl label namespace idar \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/enforce-version=latest \
+  --overwrite
 
 # 2. Add and update Helm repositories
 echo -e "\n[2/5] Configuring Helm repositories..."
@@ -52,9 +57,27 @@ helm upgrade --install otel-demo open-telemetry/opentelemetry-demo -n otel-demo 
 echo -e "\n[4.5/5] Deploying Custom Prometheus Alerts..."
 kubectl apply -f "${EXAMPLE_INFRA_DIR}/alerts"
 
-# 5. Deploy IDAR System
-echo -e "\n[5/6] Deploying IDAR System..."
-kubectl apply -f "${EXAMPLE_INFRA_DIR}/../k8s"
+# 5. Deploy IDAR System via Helm (default values: port-forward on localhost:3000, Ingress disabled)
+echo -e "\n[5/6] Deploying IDAR System via Helm..."
+REPO_ROOT="$(cd "${EXAMPLE_INFRA_DIR}/.." && pwd)"
+IDAR_CHART_DIR="${REPO_ROOT}/helm/idar"
+SECRETS_VALUES_FILE="${IDAR_CHART_DIR}/values-secrets.yaml"
+
+HELM_ARGS=(upgrade --install idar "${IDAR_CHART_DIR}" -n idar)
+if [[ -f "${SECRETS_VALUES_FILE}" ]]; then
+  echo " -> Using local secrets file: helm/idar/values-secrets.yaml"
+  HELM_ARGS+=(-f "${SECRETS_VALUES_FILE}")
+elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
+  echo " -> Creating/updating Secret agent-core-secrets from ANTHROPIC_API_KEY..."
+  kubectl create secret generic agent-core-secrets -n idar \
+    --from-literal="ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}" \
+    --dry-run=client -o yaml | kubectl apply -f -
+elif ! kubectl get secret agent-core-secrets -n idar >/dev/null 2>&1; then
+  echo "WARNING: Neither 'helm/idar/values-secrets.yaml' nor Secret 'agent-core-secrets' found." >&2
+  echo "         Copy 'helm/idar/values-secrets.yaml.example' to 'helm/idar/values-secrets.yaml' and set ANTHROPIC_API_KEY." >&2
+fi
+
+helm "${HELM_ARGS[@]}"
 
 # 6. Start background port forwarding
 echo -e "\n[6/6] Starting background port forwarding..."
@@ -70,4 +93,5 @@ echo "  1. Grafana (Observability UI):          http://localhost:8081  (admin / 
 echo "  2. OpenTelemetry Demo Store & UI:       http://localhost:8080"
 echo "  3. Prometheus API:                      http://localhost:9090"
 echo "  4. Alertmanager UI:                     http://localhost:9093"
+echo "  5. IDAR Client UI:                      http://localhost:3000"
 echo ""

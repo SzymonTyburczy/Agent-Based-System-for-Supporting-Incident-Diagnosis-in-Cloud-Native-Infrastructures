@@ -9,13 +9,17 @@ grafana:
 # Enforce read-only mode so AI assistants cannot mutate dashboards or alerts
 disableWrite: true
 
-# mcp-grafana checks the Host header and answers 403 to anything not listed.
-# agent-core deployed in the cluster (k8s/agent-core.yaml, namespace idar)
-# reaches the server by its Service DNS name, so those names must be allowed.
-# grafana-mcp-local-values.yaml replaces this list for Docker Desktop and has
-# to repeat these entries.
+# Disable bearer token authentication on MCP HTTP endpoint for internal cluster traffic
+serverAuth:
+  token: null
+
+# Keep SSE connection alive so idle timeouts (httpx.ReadTimeout) do not drop the MCP stream
 extraArgs:
-  - --allowed-hosts=grafana-mcp.observability.svc.cluster.local:8000,grafana-mcp.observability.svc:8000,grafana-mcp.observability:8000
+  - --sse-keepalive=15s
+
+# Host validation: the chart's allowedHosts.service (enabled by default) automatically allows
+# localhost:8000, 127.0.0.1:8000, and all cluster service DNS names:
+# grafana-mcp.observability.svc.cluster.local:8000 etc.
 
 # Basic auth credentials for local development cluster
 env:

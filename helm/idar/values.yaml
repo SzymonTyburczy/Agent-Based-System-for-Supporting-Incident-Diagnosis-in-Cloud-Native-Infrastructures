@@ -439,7 +439,7 @@ client:
   image:
     registry: ""
     repository: wpawlina2137/idar-client
-    tag: v0.2.0
+    tag: v0.2.1
     pullPolicy: Always
   podSecurityContext:
     runAsNonRoot: true
