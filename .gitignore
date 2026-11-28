@@ -194,3 +194,6 @@ Thumbs.db
 ### Editors ###
 .vscode/*
 !.vscode/extensions.json
+
+### Helm local secrets ###
+helm/idar/values-secrets.yaml

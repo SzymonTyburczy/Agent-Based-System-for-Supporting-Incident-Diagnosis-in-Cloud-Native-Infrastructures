@@ -19,9 +19,11 @@ Write-Host "`n[0/5] Deploying Local Path Provisioner for local storage..." -Fore
 kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.30/deploy/local-path-storage.yaml
 
 # 1. Create Kubernetes namespaces
-Write-Host "`n[1/5] Creating namespaces (observability, otel-demo)..." -ForegroundColor Yellow
+Write-Host "`n[1/6] Creating namespaces (observability, otel-demo, idar)..." -ForegroundColor Yellow
 kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace otel-demo --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace idar --dry-run=client -o yaml | kubectl apply -f -
+kubectl label namespace idar pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest --overwrite
 
 # 2. Add and update Helm repositories
 Write-Host "`n[2/5] Configuring Helm repositories..." -ForegroundColor Yellow
@@ -57,12 +59,33 @@ helm upgrade --install otel-demo open-telemetry/opentelemetry-demo -n otel-demo 
 Write-Host "`n[4.5/5] Deploying Custom Prometheus Alerts..." -ForegroundColor Yellow
 kubectl apply -f "$ExampleInfraDir\alerts"
 
-# 5. Deploy IDAR System
-Write-Host "`n[5/6] Deploying IDAR System..." -ForegroundColor Yellow
-kubectl apply -f "$ExampleInfraDir\..\k8s"
+# 5. Deploy IDAR System via Helm (default values: port-forward on localhost:3000, Ingress disabled)
+Write-Host "`n[5/6] Deploying IDAR System via Helm..." -ForegroundColor Yellow
+$RepoRoot = (Get-Item $ExampleInfraDir).Parent.FullName
+$IdarChartDir = Join-Path $RepoRoot "helm\idar"
+$SecretsValuesFile = Join-Path $IdarChartDir "values-secrets.yaml"
+
+$HelmArgs = @("upgrade", "--install", "idar", $IdarChartDir, "-n", "idar")
+if (Test-Path $SecretsValuesFile) {
+    Write-Host " -> Using local secrets file: helm\idar\values-secrets.yaml"
+    $HelmArgs += @("-f", $SecretsValuesFile)
+} elseif (-not [string]::IsNullOrWhiteSpace($env:ANTHROPIC_API_KEY)) {
+    Write-Host " -> Creating/updating Secret agent-core-secrets from ANTHROPIC_API_KEY..."
+    kubectl create secret generic agent-core-secrets -n idar `
+        --from-literal="ANTHROPIC_API_KEY=$($env:ANTHROPIC_API_KEY)" `
+        --dry-run=client -o yaml | kubectl apply -f -
+} else {
+    kubectl get secret agent-core-secrets -n idar *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Neither 'helm\idar\values-secrets.yaml' nor Secret 'agent-core-secrets' found."
+        Write-Warning "Copy 'helm\idar\values-secrets.yaml.example' to 'helm\idar\values-secrets.yaml' and set ANTHROPIC_API_KEY before running."
+    }
+}
+
+& helm @HelmArgs
 
 # 6. Start persistent background port forwarding
-Write-Host "`n[5/5] Starting persistent port forwarding windows..." -ForegroundColor Yellow
+Write-Host "`n[6/6] Starting persistent port forwarding windows..." -ForegroundColor Yellow
 
 & "$ScriptDir\start-port-forwards.ps1"
 
@@ -74,4 +97,5 @@ Write-Host "  1. Grafana (Observability UI):          http://localhost:8081  (ad
 Write-Host "  2. OpenTelemetry Demo Store & UI:       http://localhost:8080" -ForegroundColor Cyan
 Write-Host "  3. Prometheus API:                      http://localhost:9090" -ForegroundColor Cyan
 Write-Host "  4. Alertmanager UI:                     http://localhost:9093" -ForegroundColor Cyan
+Write-Host "  5. IDAR Client UI:                      http://localhost:3000" -ForegroundColor Cyan
 Write-Host ""
