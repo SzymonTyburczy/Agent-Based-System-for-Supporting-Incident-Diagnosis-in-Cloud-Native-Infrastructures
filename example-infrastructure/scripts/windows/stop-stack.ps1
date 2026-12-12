@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Stops the local agent + observability stack, in layers.
     Mirrors deploy-stack.ps1: same namespaces, same release names, reverse order.
