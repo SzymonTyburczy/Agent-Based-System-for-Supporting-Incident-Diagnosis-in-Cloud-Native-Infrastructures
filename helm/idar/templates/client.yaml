@@ -1,5 +1,5 @@
 {{- /*
-idar-client — the web panel (k8s/client.yaml): the React build on
+idar-client — the web panel: the React build on
 unprivileged Nginx, which also proxies /api/agent, /api/converter and /api/rag
 to <service>.idar.svc.cluster.local (client/nginx.conf). Stateless.
 */ -}}

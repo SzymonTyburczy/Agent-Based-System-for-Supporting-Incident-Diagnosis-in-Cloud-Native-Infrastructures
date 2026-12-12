@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,7 +14,12 @@ from agent_core.llm.base import LLMProvider
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
 
     llm_provider: Literal["openai", "anthropic", "ollama"] = "openai"
 
@@ -106,6 +111,28 @@ class Settings(BaseSettings):
 
     # Allowlist of namespaces for the kubectl tools (empty = no restriction)
     kubectl_allowed_namespaces: str = ""
+
+    # Telemetry: Prometheus (/metrics), Langfuse (LLM traces/sessions/costs),
+    # and optional OpenTelemetry OTLP export (e.g. Grafana Tempo).
+    metrics_enabled: bool = True
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_base_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "LANGFUSE_HOST"),
+    )
+    langfuse_environment: str = ""
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "agent-core"
+
+    def configured_model(self) -> str:
+        if self.llm_provider == "openai":
+            return self.openai_model
+        if self.llm_provider == "anthropic":
+            return self.anthropic_model
+        if self.llm_provider == "ollama":
+            return self.ollama_model
+        return "unknown"
 
     def kubectl_namespaces(self) -> set[str] | None:
         if not self.kubectl_allowed_namespaces.strip():

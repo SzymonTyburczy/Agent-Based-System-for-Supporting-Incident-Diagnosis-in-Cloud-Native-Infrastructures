@@ -6,8 +6,7 @@ is a logical boundary; a node is a machine. Kubernetes schedules Pods from any
 namespace onto nodes that satisfy their resource requests and placement rules.
 
 The `idar` namespace described here is deployed by the Helm chart in
-[`helm/idar/`](../helm/idar/README.md). [`k8s/`](../k8s/README.md) holds the same
-objects as plain manifests.
+[`helm/idar/`](../helm/idar/README.md).
 
 ## Logical layout
 

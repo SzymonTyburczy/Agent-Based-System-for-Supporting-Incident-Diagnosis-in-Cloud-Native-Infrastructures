@@ -13,6 +13,8 @@ class OllamaProvider(OpenAIProvider):
     configuration change, given a well-designed abstraction.
     """
 
+    provider_name = "ollama"
+
     def __init__(
         self,
         base_url: str = "http://localhost:11434",

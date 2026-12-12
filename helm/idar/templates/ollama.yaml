@@ -1,5 +1,5 @@
 {{- /*
-ollama — embedding engine for the RAG knowledge base (k8s/ollama.yaml).
+ollama — embedding engine for the RAG knowledge base.
 The init container pulls every model before the server starts; with no
 network on a later restart, a model already on the volume is accepted.
 */ -}}

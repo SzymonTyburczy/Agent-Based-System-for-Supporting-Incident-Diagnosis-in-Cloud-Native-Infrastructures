@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agent-core
+  namespace: observability
+  labels:
+    release: prom-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - idar
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-core
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

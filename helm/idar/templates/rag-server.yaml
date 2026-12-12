@@ -1,5 +1,5 @@
 {{- /*
-rag-server — the RAG knowledge base API (k8s/rag-server.yaml). Stateless:
+rag-server — the RAG knowledge base API. Stateless:
 vectors live in Qdrant, the embedding model in Ollama (or an
 OpenAI-compatible API when IDAR_EMBEDDING_API_KEY is in its Secret).
 */ -}}

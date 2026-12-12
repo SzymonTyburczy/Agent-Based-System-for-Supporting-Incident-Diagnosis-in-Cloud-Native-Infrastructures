@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from agent_core.llm.base import ToolSchema
@@ -21,6 +21,8 @@ class ToolResult:
     success: bool
     data: Any = None
     error: str | None = None
+    # Non-LLM telemetry metadata (e.g. RAG hit count / score); excluded from as_text().
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def as_text(self) -> str:
         """Text representation inserted back into the LLM conversation context."""

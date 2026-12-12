@@ -117,7 +117,16 @@ class SearchKnowledgeBaseTool(Tool):
                 "text": hit.text[:4000],
                 "truncated": len(hit.text) > 4000,
             })
-        return ToolResult(success=True, data={"how_to_cite": HOW_TO_CITE, "results": results})
+        return ToolResult(
+            success=True,
+            data={"how_to_cite": HOW_TO_CITE, "results": results},
+            metadata={
+                "results_count": len(results),
+                "top_score": results[0]["score"] if results else None,
+                "collection": payload.collection,
+                "embedding_model": payload.embedding_model,
+            },
+        )
 
 
 def register_rag_tool(registry: ToolRegistry, settings: Settings) -> None:

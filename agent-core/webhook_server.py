@@ -29,13 +29,14 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import AsyncIterator, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from agent_core.agent.loop import AgentConfig, AgentLoop
 from agent_core.citations import citation_scope
@@ -51,6 +52,7 @@ from agent_core.report import generate_report, render_report_markdown, save_repo
 from agent_core.report_events import ReportEventBroadcaster
 from agent_core.reports_api import ReportDetail, ReportSummary, StatusUpdate
 from agent_core.reports_store import ReportRecord, ReportsStore
+from agent_core.telemetry import TelemetryClient, observed_stage, telemetry_scope
 from agent_core.tools.cli_tools import KubectlGetPodsTool, KubectlPodDiagnosticsTool
 from agent_core.tools.mcp_client import MCPServerConnection
 from agent_core.tools.registry import ToolRegistry
@@ -86,13 +88,14 @@ class QueuedIncident:
 
     description: str
     meta: IncidentMeta
+    received_at: float = field(default_factory=time.monotonic)
 
 
 class AppState:
     """Long-lived pieces built once at startup and shared across requests:
     the MCP connection, tool registry, LLM provider, the reports store,
-    and the queue + worker that serialize investigations (see module
-    docstring).
+    telemetry client, and the queue + worker that serialize investigations (see
+    module docstring).
     """
 
     def __init__(self) -> None:
@@ -102,6 +105,7 @@ class AppState:
         self.mcp: MCPServerConnection | None = None
         self.reports_store: ReportsStore | None = None
         self.broadcaster: ReportEventBroadcaster | None = None
+        self.telemetry: TelemetryClient | None = None
         self.queue: asyncio.Queue[QueuedIncident] = asyncio.Queue(maxsize=ALERT_QUEUE_MAX_SIZE)
         self.worker_task: asyncio.Task | None = None
 
@@ -143,60 +147,95 @@ async def _worker() -> None:
 
     while True:
         queued = await state.queue.get()
+        if state.telemetry is not None:
+            state.telemetry.set_queue_depth(state.queue.qsize())
         try:
-            loop = AgentLoop(
-                provider=state.provider,
-                tools=state.registry,
-                config=AgentConfig(
-                    max_iterations=state.settings.agent_max_iterations,
-                    system_prompt=build_system_prompt(
-                        state.registry,
-                        environment=state.settings.agent_environment,
-                        max_turns=state.settings.agent_max_iterations,
-                        namespaces=state.settings.kubectl_namespaces(),
-                    ),
-                ),
-            )
             started = time.monotonic()
-            # The scope only has to cover the tool calls; the ledger it
-            # yields outlives it and is handed to generate_report below.
-            with citation_scope() as ledger:
-                result_state = await loop.run(queued.description)
-            logger.info(
-                "Investigation finished in %.1fs (%d messages).",
-                time.monotonic() - started,
-                len(result_state.messages),
+            queue_wait = max(0.0, started - queued.received_at)
+            model_name = state.provider.model_name or state.settings.configured_model()
+            provider_name = (
+                state.provider.provider_name
+                if state.provider.provider_name != "unknown"
+                else state.settings.llm_provider
             )
-            # Delivering this to Slack (formatting, threading, etc.) is the
-            # integration component's job — see README, "Integration points
-            # for the rest of the team". For now the result is logged,
-            # saved as a structured JSON report on disk, AND written to the
-            # reports store the client's web panel will read from.
-            final_message = result_state.messages[-1]
-            if final_message.content:
-                logger.info("Diagnosis:\n%s", final_message.content)
-                report = await generate_report(state.provider, final_message.content, ledger)
-                path = save_report(report, state.settings.report_output_dir)
-                logger.info("Saved incident report to %s", path)
+            rag_enabled = bool(state.settings.rag_api_url.strip()) or (
+                "search_knowledge_base" in state.registry
+            )
 
-                record = ReportRecord(
-                    id=str(uuid.uuid4()),
-                    generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    title=report.title,
-                    service=queued.meta.service,
-                    severity=queued.meta.severity,
-                    summary=report.summary,
-                    problem=report.problem,
-                    error_sources=report.error_sources,
-                    remediations=report.remediations,
-                    raw_diagnosis=report.raw_diagnosis,
-                    content_md=render_report_markdown(report),
-                    citations=report.citations,
+            async with telemetry_scope(
+                state.telemetry,
+                trigger="webhook",
+                provider=provider_name,
+                model=model_name,
+                environment=state.settings.agent_environment,
+                rag_enabled=rag_enabled,
+                max_iterations=state.settings.agent_max_iterations,
+                incident_input=queued.description,
+                service=queued.meta.service,
+                severity=queued.meta.severity,
+                alertname=queued.meta.alertname,
+                started_monotonic=queued.received_at,
+                queue_wait_seconds=queue_wait,
+            ) as inv_session:
+                loop = AgentLoop(
+                    provider=state.provider,
+                    tools=state.registry,
+                    config=AgentConfig(
+                        max_iterations=state.settings.agent_max_iterations,
+                        system_prompt=build_system_prompt(
+                            state.registry,
+                            environment=state.settings.agent_environment,
+                            max_turns=state.settings.agent_max_iterations,
+                            namespaces=state.settings.kubectl_namespaces(),
+                        ),
+                    ),
                 )
-                state.reports_store.insert(record)
-                logger.info("Recorded report %s in reports store.", record.id)
-                if state.broadcaster is not None:
-                    await state.broadcaster.publish("report_created", record.to_dict())
+                # The scope only has to cover the tool calls; the ledger it
+                # yields outlives it and is handed to generate_report below.
+                with citation_scope() as ledger:
+                    result_state = await loop.run(queued.description)
+                logger.info(
+                    "Investigation finished in %.1fs (%d messages).",
+                    time.monotonic() - started,
+                    len(result_state.messages),
+                )
+                # Delivering this to Slack (formatting, threading, etc.) is the
+                # integration component's job — see README, "Integration points
+                # for the rest of the team". For now the result is logged,
+                # saved as a structured JSON report on disk, AND written to the
+                # reports store the client's web panel will read from.
+                final_message = result_state.messages[-1]
+                if final_message.content:
+                    logger.info("Diagnosis:\n%s", final_message.content)
+                    report = await generate_report(state.provider, final_message.content, ledger)
+                    with observed_stage("report_save"):
+                        path = save_report(report, state.settings.report_output_dir)
+                        logger.info("Saved incident report to %s", path)
+
+                        record = ReportRecord(
+                            id=str(uuid.uuid4()),
+                            generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            title=report.title,
+                            service=queued.meta.service,
+                            severity=queued.meta.severity,
+                            summary=report.summary,
+                            problem=report.problem,
+                            error_sources=report.error_sources,
+                            remediations=report.remediations,
+                            raw_diagnosis=report.raw_diagnosis,
+                            content_md=render_report_markdown(report),
+                            citations=report.citations,
+                        )
+                        state.reports_store.insert(record)
+                        logger.info("Recorded report %s in reports store.", record.id)
+                        if state.broadcaster is not None:
+                            await state.broadcaster.publish("report_created", record.to_dict())
+                    inv_session.record_report(
+                        report_id=record.id,
+                        report_dict=report.to_dict(),
+                        citation_count=len(report.citations),
+                        time_to_report_seconds=time.monotonic() - queued.received_at,
+                    )
         except Exception:
             logger.exception("Investigation failed unexpectedly.")
         finally:
@@ -210,6 +249,7 @@ async def lifespan(app: FastAPI):
     # fails the startup with a clear error instead of the first investigation.
     validate_prompts(settings.agent_environment)
     state.settings = settings
+    state.telemetry = TelemetryClient.from_settings(settings)
     state.provider = build_provider(settings)
     state.reports_store = ReportsStore(settings.reports_db_path)
     state.broadcaster = ReportEventBroadcaster()
@@ -236,6 +276,8 @@ async def lifespan(app: FastAPI):
             await state.mcp.__aexit__(None, None, None)
         if state.reports_store is not None:
             state.reports_store.close()
+        if state.telemetry is not None:
+            state.telemetry.shutdown()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -317,6 +359,8 @@ async def alerts_webhook(
         meta.severity,
         state.queue.qsize(),
     )
+    if state.telemetry is not None:
+        state.telemetry.set_queue_depth(state.queue.qsize())
     return {"status": "queued"}
 
 
@@ -397,3 +441,13 @@ async def patch_report_status(
 @app.get("/healthz")
 async def healthz() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+async def metrics() -> Response:
+    settings = state.settings
+    if settings is not None and not settings.metrics_enabled:
+        raise HTTPException(status_code=404, detail="metrics disabled")
+    registry = state.telemetry.prom.registry if (state.telemetry and state.telemetry.prom) else None
+    payload = generate_latest(registry) if registry is not None else generate_latest()
+    return Response(content=payload, media_type=CONTENT_TYPE_LATEST)

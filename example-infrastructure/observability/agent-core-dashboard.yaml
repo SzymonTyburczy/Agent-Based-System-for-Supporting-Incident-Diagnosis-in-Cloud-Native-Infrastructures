@@ -1,0 +1,182 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idar-agent-dashboard
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+data:
+  idar-agent-telemetry.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "panels": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+          "id": 1,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(idar_investigations_total) or vector(0)", "legendFormat": "Investigations", "refId": "A" }
+          ],
+          "title": "Total Investigations",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(idar_investigation_duration_seconds_sum) / clamp_min(sum(idar_investigation_duration_seconds_count), 1)", "legendFormat": "Avg Duration", "refId": "A" }
+          ],
+          "title": "Avg Investigation Duration",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(idar_agent_iterations_sum) / clamp_min(sum(idar_agent_iterations_count), 1)", "legendFormat": "Avg Iterations", "refId": "A" }
+          ],
+          "title": "Avg Agent Iterations",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(idar_agent_wrapups_total) or vector(0)) / clamp_min(sum(idar_investigations_total), 1)", "legendFormat": "Wrap-up Share", "refId": "A" }
+          ],
+          "title": "Wrap-up Rate",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+          "id": 5,
+          "targets": [
+            { "expr": "histogram_quantile(0.50, sum by (le, model) (idar_investigation_duration_seconds_bucket))", "legendFormat": "p50 {{model}}", "refId": "A" },
+            { "expr": "histogram_quantile(0.95, sum by (le, model) (idar_investigation_duration_seconds_bucket))", "legendFormat": "p95 {{model}}", "refId": "B" }
+          ],
+          "title": "Investigation Time to Report (p50 / p95)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+          "id": 6,
+          "targets": [
+            { "expr": "sum by (stage) (idar_investigation_stage_duration_seconds_sum) / sum by (stage) (idar_investigation_stage_duration_seconds_count)", "legendFormat": "{{stage}}", "refId": "A" }
+          ],
+          "title": "Average Duration by Stage",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short" },
+            "overrides": [
+              {
+                "matcher": { "id": "byRegexp", "options": "^errors:" },
+                "properties": [
+                  { "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }
+                ]
+              }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+          "id": 7,
+          "options": {
+            "displayMode": "gradient",
+            "orientation": "horizontal",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "showUnfilled": true
+          },
+          "targets": [
+            { "expr": "sum by (tool_name) (idar_tool_calls_total)", "instant": true, "legendFormat": "calls: {{tool_name}}", "refId": "A" },
+            { "expr": "sum by (tool_name) (idar_tool_errors_total)", "instant": true, "legendFormat": "errors: {{tool_name}}", "refId": "B" }
+          ],
+          "title": "Tool Calls & Errors by Tool",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+          "id": 8,
+          "targets": [
+            { "expr": "sum by (model, stage) (idar_llm_request_duration_seconds_sum) / sum by (model, stage) (idar_llm_request_duration_seconds_count)", "legendFormat": "{{model}} ({{stage}})", "refId": "A" }
+          ],
+          "title": "LLM Response Latency by Model & Stage",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short" },
+            "overrides": [
+              {
+                "matcher": { "id": "byRegexp", "options": "^avg messages" },
+                "properties": [
+                  { "id": "custom.axisPlacement", "value": "right" },
+                  { "id": "custom.axisLabel", "value": "messages" }
+                ]
+              }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+          "id": 9,
+          "targets": [
+            { "expr": "sum by (model) (idar_llm_context_chars_sum) / sum by (model) (idar_llm_context_chars_count)", "legendFormat": "avg chars ({{model}})", "refId": "A" },
+            { "expr": "sum by (model) (idar_llm_context_messages_sum) / sum by (model) (idar_llm_context_messages_count)", "legendFormat": "avg messages ({{model}})", "refId": "B" }
+          ],
+          "title": "Prompt Context Size (Chars & Messages)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short" },
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "avg RAG hits / query" },
+                "properties": [
+                  { "id": "custom.axisPlacement", "value": "right" },
+                  { "id": "custom.axisLabel", "value": "RAG hits" }
+                ]
+              }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+          "id": 10,
+          "targets": [
+            { "expr": "sum by (model, token_type) (idar_llm_tokens_total)", "legendFormat": "{{model}} ({{token_type}})", "refId": "A" },
+            { "expr": "sum(idar_rag_search_results_sum) / sum(idar_rag_search_results_count)", "legendFormat": "avg RAG hits / query", "refId": "B" }
+          ],
+          "title": "LLM Tokens & Average RAG Search Hits",
+          "type": "timeseries"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["idar", "agent-core", "llm"],
+      "templating": { "list": [] },
+      "time": { "from": "now-6h", "to": "now" },
+      "title": "IDAR Agent Telemetry",
+      "uid": "idar-agent-telemetry"
+    }

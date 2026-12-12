@@ -27,6 +27,7 @@ from agent_core.incident import alerts_signature, build_incident_description
 from agent_core.llm.base import LLMProvider
 from agent_core.prompting import build_system_prompt, fallback_question, validate_prompts
 from agent_core.report import generate_report, save_report
+from agent_core.telemetry import TelemetryClient, observed_stage, telemetry_scope
 from agent_core.tools.cli_tools import KubectlGetPodsTool, KubectlPodDiagnosticsTool
 from agent_core.tools.mcp_client import MCPServerConnection
 from agent_core.tools.registry import ToolRegistry
@@ -109,41 +110,65 @@ async def investigate(
     *,
     environment: str = "",
     namespaces: set[str] | None = None,
+    telemetry: TelemetryClient | None = None,
+    trigger: str = "polling",
 ) -> None:
     """Runs one full agent investigation, prints its transcript, and saves a
     structured JSON report (title, error sources, problem, remediations) to
     disk.
     """
-    loop = AgentLoop(
-        provider=provider,
-        tools=registry,
-        config=AgentConfig(
-            max_iterations=max_iterations,
-            system_prompt=build_system_prompt(
-                registry,
-                environment=environment,
-                max_turns=max_iterations,
-                namespaces=namespaces,
-            ),
-        ),
-    )
-
     started = time.monotonic()
-    # The scope only has to cover the tool calls; the ledger it yields
-    # outlives it and is handed to generate_report below.
-    with citation_scope() as ledger:
-        state = await loop.run(incident_description)
-    logger.info(
-        "Investigation finished in %.1fs (%d messages in the transcript).",
-        time.monotonic() - started,
-        len(state.messages),
-    )
+    model_name = provider.model_name or "unknown"
+    provider_name = provider.provider_name
+    rag_enabled = "search_knowledge_base" in registry
 
-    final_message = state.messages[-1]
-    if final_message.content:
-        report = await generate_report(provider, final_message.content, ledger)
-        path = save_report(report, report_output_dir)
-        logger.info("Saved incident report to %s", path)
+    async with telemetry_scope(
+        telemetry,
+        trigger=trigger,
+        provider=provider_name,
+        model=model_name,
+        environment=environment,
+        rag_enabled=rag_enabled,
+        max_iterations=max_iterations,
+        incident_input=incident_description,
+        started_monotonic=started,
+    ) as inv_session:
+        loop = AgentLoop(
+            provider=provider,
+            tools=registry,
+            config=AgentConfig(
+                max_iterations=max_iterations,
+                system_prompt=build_system_prompt(
+                    registry,
+                    environment=environment,
+                    max_turns=max_iterations,
+                    namespaces=namespaces,
+                ),
+            ),
+        )
+
+        # The scope only has to cover the tool calls; the ledger it yields
+        # outlives it and is handed to generate_report below.
+        with citation_scope() as ledger:
+            state = await loop.run(incident_description)
+        logger.info(
+            "Investigation finished in %.1fs (%d messages in the transcript).",
+            time.monotonic() - started,
+            len(state.messages),
+        )
+
+        final_message = state.messages[-1]
+        if final_message.content:
+            report = await generate_report(provider, final_message.content, ledger)
+            with observed_stage("report_save"):
+                path = save_report(report, report_output_dir)
+                logger.info("Saved incident report to %s", path)
+            inv_session.record_report(
+                report_id=path.stem,
+                report_dict=report.to_dict(),
+                citation_count=len(report.citations),
+                time_to_report_seconds=time.monotonic() - started,
+            )
 
     print("\n=== CONVERSATION TRANSCRIPT ===\n")
     for message in state.messages:
@@ -160,6 +185,8 @@ async def run_once(
     provider: LLMProvider,
     registry: ToolRegistry,
     alerting_tool_name: str,
+    *,
+    telemetry: TelemetryClient | None = None,
 ) -> None:
     """Single-shot mode: one investigation, then return. Useful for a quick
     smoke test without waiting for a real alert to fire.
@@ -181,6 +208,8 @@ async def run_once(
         settings.report_output_dir,
         environment=settings.agent_environment,
         namespaces=settings.kubectl_namespaces(),
+        telemetry=telemetry,
+        trigger="run_once",
     )
 
 
@@ -189,6 +218,8 @@ async def run_continuously(
     provider: LLMProvider,
     registry: ToolRegistry,
     alerting_tool_name: str,
+    *,
+    telemetry: TelemetryClient | None = None,
 ) -> None:
     """Polls for firing alerts forever, starting a fresh investigation only
     when the firing set actually changes since the last one (see
@@ -222,6 +253,8 @@ async def run_continuously(
                 settings.report_output_dir,
                 environment=settings.agent_environment,
                 namespaces=settings.kubectl_namespaces(),
+                telemetry=telemetry,
+                trigger="polling",
             )
             last_signature = signature
 
@@ -231,17 +264,23 @@ async def run_continuously(
 async def main() -> None:
     settings = Settings()
     validate_prompts(settings.agent_environment)
+    telemetry = TelemetryClient.from_settings(settings)
     provider = build_provider(settings)
     logger.info("LLM provider: %s", settings.llm_provider)
 
-    async with MCPServerConnection(settings.mcp_grafana_url, name="grafana") as mcp:
-        registry = await build_registry(settings, mcp)
-        alerting_tool_name = f"{settings.mcp_grafana_tool_prefix}alerting_manage_rules"
+    try:
+        async with MCPServerConnection(settings.mcp_grafana_url, name="grafana") as mcp:
+            registry = await build_registry(settings, mcp)
+            alerting_tool_name = f"{settings.mcp_grafana_tool_prefix}alerting_manage_rules"
 
-        if settings.agent_run_once:
-            await run_once(settings, provider, registry, alerting_tool_name)
-        else:
-            await run_continuously(settings, provider, registry, alerting_tool_name)
+            if settings.agent_run_once:
+                await run_once(settings, provider, registry, alerting_tool_name, telemetry=telemetry)
+            else:
+                await run_continuously(
+                    settings, provider, registry, alerting_tool_name, telemetry=telemetry
+                )
+    finally:
+        telemetry.shutdown()
 
 
 if __name__ == "__main__":

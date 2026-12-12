@@ -1,7 +1,4 @@
-# Default values for the IDAR chart.
-#
-# The defaults reproduce the plain manifests in k8s/ (docs/CLUSTER.md): the same
-# resource names, ports, probes, security settings and resource budgets. Profiles
+# Default values for the IDAR chart (see docs/CLUSTER.md for the layout). Profiles
 # for specific clusters are next to this file:
 #   values-local.yaml          Docker Desktop / kind with images built locally
 #   values-microk8s-ec2.yaml   microk8s on EC2 with an Ingress and a registry
@@ -48,8 +45,8 @@ namespace:
     enforce: restricted
     enforceVersion: latest
 
-# Optional default StorageClass backed by Rancher's local-path provisioner
-# (k8s/01-storage-class.yaml). The provisioner itself must already run in the
+# Optional default StorageClass backed by Rancher's local-path provisioner.
+# The provisioner itself must already run in the
 # cluster (k3s ships it); on Docker Desktop and microk8s use their own classes.
 storageClass:
   create: false
@@ -338,7 +335,7 @@ agentCore:
   image:
     registry: ""
     repository: wpawlina2137/idar-agent-core
-    tag: v0.2.0
+    tag: v0.3.1
     pullPolicy: Always
   # Non-secret settings, as in agent-core/.env.example. The chart adds
   # OLLAMA_BASE_URL, RAG_API_URL, KUBECTL_ALLOWED_NAMESPACES,
@@ -359,6 +356,10 @@ agentCore:
     AGENT_ENVIRONMENT: otel-demo
     RAG_TOP_K: "5"
     RAG_TIMEOUT_SECONDS: "30"
+    METRICS_ENABLED: "true"
+    LANGFUSE_BASE_URL: http://langfuse-web.langfuse.svc.cluster.local:3000
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo.observability.svc.cluster.local:4318
+    OTEL_SERVICE_NAME: agent-core
   # A custom prompt profile instead of a built-in one: the files are mounted
   # from a ConfigMap and AGENT_ENVIRONMENT points at them. environment.md is
   # required, fallback_question.md optional (see agent_core/environments/).
@@ -374,6 +375,8 @@ agentCore:
   #   WEBHOOK_SHARED_SECRET               must match Alertmanager's credentials
   #   CLIENT_API_TOKEN                    bearer token for /reports*
   #   RAG_API_TOKEN                       = rag-server's IDAR_API_TOKEN
+  #   LANGFUSE_PUBLIC_KEY                 public key from Langfuse project settings
+  #   LANGFUSE_SECRET_KEY                 secret key from Langfuse project settings
   # Create it yourself:
   #   kubectl create secret generic agent-core-secrets -n idar \
   #     --from-literal=ANTHROPIC_API_KEY=...

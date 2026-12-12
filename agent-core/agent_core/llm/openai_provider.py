@@ -10,6 +10,7 @@ from agent_core.llm.base import (
     LLMResponse,
     Message,
     Role,
+    TokenUsage,
     ToolCall,
     ToolSchema,
 )
@@ -22,6 +23,8 @@ class OpenAIProvider(LLMProvider):
     OpenAI-compatible endpoint (/v1/chat/completions), so overriding
     `base_url` is enough to get a local provider without extra code.
     """
+
+    provider_name = "openai"
 
     def __init__(
         self,
@@ -62,7 +65,21 @@ class OpenAIProvider(LLMProvider):
             tool_calls=tool_calls,
             raw=response,
             finish_reason=choice.finish_reason,
+            model=getattr(response, "model", None) or self._model,
+            usage=_extract_openai_usage(getattr(response, "usage", None)),
         )
+
+
+def _extract_openai_usage(raw_usage: Any) -> TokenUsage | None:
+    if raw_usage is None:
+        return None
+    details = getattr(raw_usage, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", 0) or 0
+    return TokenUsage(
+        input_tokens=int(getattr(raw_usage, "prompt_tokens", 0) or 0),
+        output_tokens=int(getattr(raw_usage, "completion_tokens", 0) or 0),
+        cache_read_input_tokens=int(cached),
+    )
 
 
 def _to_openai_message(m: Message) -> dict:

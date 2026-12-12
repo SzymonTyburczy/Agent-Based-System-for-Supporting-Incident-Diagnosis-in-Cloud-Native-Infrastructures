@@ -1,5 +1,5 @@
 {{- /*
-The release namespace with the Pod Security labels (k8s/00-namespace.yaml).
+The release namespace with the Pod Security labels.
 Only with namespace.create: true, and then without --create-namespace.
 Kept on uninstall so the PVCs in it survive.
 */ -}}

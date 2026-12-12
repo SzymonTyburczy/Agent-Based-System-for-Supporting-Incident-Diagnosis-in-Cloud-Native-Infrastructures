@@ -154,15 +154,16 @@ _SERVICE_LABEL_CANDIDATES = ("service", "job", "app", "app_kubernetes_io_name", 
 
 @dataclass
 class IncidentMeta:
-    """Service/severity extracted from an Alertmanager webhook payload's own
-    labels, carried alongside the free-text incident description so the
-    reports store can tag a finished investigation without asking the LLM
-    to restate labels it was already handed (and might not transcribe
-    faithfully into its structured output).
+    """Service/severity/alertname extracted from an Alertmanager webhook
+    payload's own labels, carried alongside the free-text incident
+    description so the reports store and telemetry can tag a finished
+    investigation without asking the LLM to restate labels it was already
+    handed (and might not transcribe faithfully into its structured output).
     """
 
     service: str
     severity: str
+    alertname: str = _UNKNOWN_LABEL
 
 
 def extract_incident_meta_from_webhook(payload: dict) -> IncidentMeta:
@@ -187,6 +188,7 @@ def extract_incident_meta_from_webhook(payload: dict) -> IncidentMeta:
                 break
 
     severity = group_labels.get("severity") or first_alert_labels.get("severity") or _UNKNOWN_LABEL
+    alertname = group_labels.get("alertname") or first_alert_labels.get("alertname") or _UNKNOWN_LABEL
 
     service = _UNKNOWN_LABEL
     for key in _SERVICE_LABEL_CANDIDATES:
@@ -195,4 +197,4 @@ def extract_incident_meta_from_webhook(payload: dict) -> IncidentMeta:
             service = value
             break
 
-    return IncidentMeta(service=service, severity=severity)
+    return IncidentMeta(service=service, severity=severity, alertname=alertname)

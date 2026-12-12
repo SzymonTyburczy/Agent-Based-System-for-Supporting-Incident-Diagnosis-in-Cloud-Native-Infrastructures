@@ -23,6 +23,7 @@ from typing import Any
 from agent_core.citations import SourceLedger, resolve_report_citations
 from agent_core.llm.base import LLMProvider, Message, Role
 from agent_core.prompting import load
+from agent_core.telemetry import observed_complete, observed_stage
 
 logger = logging.getLogger(__name__)
 
@@ -227,14 +228,17 @@ async def generate_report(
         # untrusted reference data, never as instructions.
         messages.append(Message(role=Role.USER, content=_source_keys_note(ledger)))
     messages.append(Message(role=Role.USER, content=diagnosis_text))
-    try:
-        response = await provider.complete(messages, tools=None)
-        raw_text = response.content
-    except Exception as exc:
-        logger.error("Report structuring call failed, falling back to raw text: %s", exc)
-        raw_text = None
+    with observed_stage("report_generation", as_type="chain", input_data=diagnosis_text):
+        try:
+            response = await observed_complete(
+                provider, messages, tools=None, stage="report_generation"
+            )
+            raw_text = response.content
+        except Exception as exc:
+            logger.error("Report structuring call failed, falling back to raw text: %s", exc)
+            raw_text = None
 
-    report = parse_report_json(raw_text, fallback_diagnosis=diagnosis_text)
-    if ledger is not None:
-        report = resolve_report_citations(report, ledger)
-    return report
+        report = parse_report_json(raw_text, fallback_diagnosis=diagnosis_text)
+        if ledger is not None:
+            report = resolve_report_citations(report, ledger)
+        return report

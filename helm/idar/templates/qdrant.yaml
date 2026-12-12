@@ -1,5 +1,5 @@
 {{- /*
-qdrant — vector store behind the RAG knowledge base (k8s/qdrant.yaml).
+qdrant — vector store behind the RAG knowledge base.
 One replica on a ReadWriteOnce volume; only rag-server talks to it.
 */ -}}
 {{- if .Values.qdrant.enabled }}
@@ -112,8 +112,7 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-  # Identical to k8s/qdrant.yaml: volumeClaimTemplates are immutable, so an
-  # existing StatefulSet can only be adopted when they match. The claim
+  # volumeClaimTemplates are immutable across upgrades. The claim
   # (storage-qdrant-0) outlives `helm uninstall`, as with every StatefulSet.
   volumeClaimTemplates:
     - metadata:
