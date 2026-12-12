@@ -1,5 +1,5 @@
 {{- /*
-doc-converter — PDF to Markdown with Docling (k8s/doc-converter.yaml).
+doc-converter — PDF to Markdown with Docling.
 Models are in the image: no volume, no downloads at runtime. One Gunicorn
 worker with one thread, several GiB per conversion: one replica, Recreate.
 */ -}}

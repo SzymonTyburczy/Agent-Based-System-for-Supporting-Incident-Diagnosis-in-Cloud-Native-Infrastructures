@@ -1,6 +1,5 @@
 # Profile: Docker Desktop (kind) or another local cluster, with the four IDAR
-# images built from this repository and imported into the node (k8s/README.md,
-# "Docker Desktop (kind)"):
+# images built from this repository and imported into the node:
 #
 #   docker build --build-arg KUBECTL_VERSION=v1.34.3 -t idar-agent-core:local ./agent-core
 #   docker build -t idar-doc-converter:local ./doc-converter

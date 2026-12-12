@@ -8,8 +8,8 @@ Shared helpers. Component templates call them with a dict:
 {{- end }}
 
 {{/*
-Labels on every resource. app.kubernetes.io/name is the component name, as in
-k8s/, so Services and NetworkPolicies select the same Pods.
+Labels on every resource. app.kubernetes.io/name is the component name,
+so Services and NetworkPolicies select the right Pods.
 */}}
 {{- define "idar.labels" -}}
 app.kubernetes.io/name: {{ .name }}
@@ -36,9 +36,8 @@ app.kubernetes.io/instance: {{ .ctx.Release.Name }}
 {{- end }}
 
 {{/*
-Selector: the component name only, exactly as in k8s/. Selectors are immutable,
-so keeping them identical lets a release adopt Deployments that were applied
-with kubectl (see the chart README).
+Selector: the component name only. Selectors are immutable, so keep this stable
+across chart upgrades.
 */}}
 {{- define "idar.selectorLabels" -}}
 app.kubernetes.io/name: {{ .name }}

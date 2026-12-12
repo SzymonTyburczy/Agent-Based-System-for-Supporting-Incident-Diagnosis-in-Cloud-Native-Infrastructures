@@ -9,10 +9,6 @@ The monitoring stack and the diagnosed workloads are not part of this chart. The
 come from [`example-infrastructure/`](../../example-infrastructure/) (namespaces
 `observability` and `otel-demo`).
 
-With the default values the chart renders the same objects as the plain manifests
-in [`k8s/`](../../k8s/): same names, ports, probes, resources and security
-settings. CI checks this on every pull request (see [Checks](#checks)).
-
 ## Before you install
 
 - Kubernetes 1.25 or newer, Helm 3 (or 4), and kubectl.
@@ -68,9 +64,9 @@ microk8s helm3 upgrade --install idar ./helm/idar -n idar \
   -f helm/idar/values-microk8s-ec2.yaml --set global.panelOrigin=http://<node public IP>
 ```
 
-Local images have to be imported into the Docker Desktop node first; see
-[k8s/README.md, "Docker Desktop (kind)"](../../k8s/README.md#docker-desktop-kind).
-The `:local` tags are reused, so after a rebuild run
+For Docker Desktop (kind), import locally built `:local` images into the node's
+containerd first (`docker save ...` + `ctr -n k8s.io images import`). Because
+the `:local` tags are reused, after a rebuild run
 `kubectl rollout restart deploy/<name> -n idar`.
 
 ## Configuration
@@ -139,30 +135,6 @@ helm uninstall idar -n idar
 
 Delete them by hand if you really want a clean slate.
 
-## Moving an existing `kubectl apply -f k8s/` deployment to the chart
-
-The chart uses the same names and selectors, so Helm can take over the running
-objects instead of recreating them. This has not been tried on a live cluster yet.
-
-1. Move the LLM key from `agent-core-config` into `agent-core-secrets`.
-2. Mark the objects as owned by the release:
-
-   ```bash
-   for r in $(kubectl get deploy,statefulset,service,configmap,pvc,serviceaccount,networkpolicy -n idar -l app.kubernetes.io/part-of=idar -o name); do
-     kubectl annotate -n idar "$r" meta.helm.sh/release-name=idar meta.helm.sh/release-namespace=idar --overwrite
-     kubectl label -n idar "$r" app.kubernetes.io/managed-by=Helm --overwrite
-   done
-   for r in role/agent-core-reader rolebinding/agent-core-reader; do
-     kubectl annotate -n otel-demo "$r" meta.helm.sh/release-name=idar meta.helm.sh/release-namespace=idar --overwrite
-     kubectl label -n otel-demo "$r" app.kubernetes.io/managed-by=Helm --overwrite
-   done
-   ```
-
-   If you also want the chart to own the `local-path` StorageClass
-   (`storageClass.create: true`), annotate and label it the same way, without `-n`.
-
-3. Run `helm upgrade --install idar ./helm/idar -n idar` with your values.
-
 ## Checks
 
 `helm test idar -n idar` starts one Pod that calls each enabled service's health
@@ -172,21 +144,11 @@ an embedding, so it covers Qdrant and Ollama, which the NetworkPolicies close to
 the test Pod.
 
 The [`helm-chart`](../../.github/workflows/helm-chart.yaml) workflow runs on every
-pull request that touches `helm/` or `k8s/`. It checks three things:
+pull request that touches `helm/`. It checks two things:
 
 - `helm lint --strict` with the defaults, both profiles and
   [`ci/full-values.yaml`](ci/full-values.yaml), which turns on every optional object;
-- the rendered manifests against the Kubernetes API schemas (kubeconform);
-- the default render against `k8s/`
-  ([compare-with-k8s.py](../scripts/compare-with-k8s.py)). While both exist, a
-  change to one has to be made in the other too.
-
-To run the last check locally:
-
-```bash
-helm template idar helm/idar -n idar --set namespace.create=true --set storageClass.create=true > rendered.yaml
-python helm/scripts/compare-with-k8s.py rendered.yaml k8s
-```
+- the rendered manifests against the Kubernetes API schemas (kubeconform).
 
 ## Limitations
 

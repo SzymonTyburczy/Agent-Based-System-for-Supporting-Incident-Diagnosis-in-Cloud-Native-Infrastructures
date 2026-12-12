@@ -1,0 +1,156 @@
+# =========================================================
+# LANGFUSE HELM VALUES (Self-Hosted Observability & Tracing)
+# Chart: oci://ghcr.io/langfuse/langfuse-k8s/charts/langfuse (v2.0.0 -> Langfuse v4.4.0)
+# Prerequisites in cluster: cert-manager + clickhouse-operator CRDs
+# =========================================================
+
+langfuse:
+  features:
+    telemetryEnabled: false
+
+  # Matches local port-forward (http://localhost:3001 -> svc/langfuse-web:3000;
+  # port 3000 is already used by IDAR Client UI).
+  # On MicroK8s with Ingress/NodePort, override with the external browser URL.
+  nextauth:
+    url: "http://localhost:3001"
+
+  # Secrets (salt, encryptionKey, nextauth.secret) and datastore passwords are left
+  # empty so the chart auto-generates and persists them in Kubernetes Secrets on
+  # first install. For GitOps / ArgoCD, pin explicit values or secretKeyRefs.
+
+  # Optional: expose Langfuse on MicroK8s via Ingress (uses a distinct hostname so
+  # it does not conflict with IDAR's catch-all Ingress in helm/idar/values-microk8s-ec2.yaml).
+  # Also update langfuse.nextauth.url above to match the external URL.
+  # ingress:
+  #   enabled: true
+  #   className: public
+  #   hosts:
+  #     - host: "langfuse.<NODE_PUBLIC_IP>.nip.io"
+  #       paths:
+  #         - path: /
+  #           pathType: Prefix
+
+  # Optional: headless bootstrap of initial org, user, project, and API keys on first boot.
+  # additionalEnv:
+  #   - name: LANGFUSE_INIT_ORG_ID
+  #     value: "idar-org"
+  #   - name: LANGFUSE_INIT_ORG_NAME
+  #     value: "IDAR"
+  #   - name: LANGFUSE_INIT_PROJECT_ID
+  #     value: "idar-agent"
+  #   - name: LANGFUSE_INIT_PROJECT_NAME
+  #     value: "IDAR Agent"
+  #   - name: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+  #     value: "pk-lf-change-me"
+  #   - name: LANGFUSE_INIT_PROJECT_SECRET_KEY
+  #     value: "sk-lf-change-me"
+  #   - name: LANGFUSE_INIT_USER_EMAIL
+  #     value: "admin@example.com"
+  #   - name: LANGFUSE_INIT_USER_PASSWORD
+  #     value: "change-me-strong-password"
+
+  web:
+    replicas: 1
+    pod:
+      additionalEnv:
+        - name: NODE_OPTIONS
+          value: "--max-old-space-size=2048"
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+    livenessProbe:
+      initialDelaySeconds: 60
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+    readinessProbe:
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 12
+
+  worker:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 150m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+
+postgresql:
+  deploy: true
+  storage:
+    requestedSize: 5Gi
+    className: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+redis:
+  deploy: true
+  dataStorage:
+    enabled: true
+    requestedSize: 2Gi
+    className: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+clickhouse:
+  deploy: true
+  cluster:
+    enabled: true
+    replicas: 1
+    storage:
+      size: 15Gi
+      className: ""
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+  keeper:
+    enabled: true
+    replicas: 1
+    storage:
+      size: 2Gi
+      className: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+s3:
+  deploy: true
+  allInOne:
+    enabled: true
+    data:
+      type: persistentVolumeClaim
+      size: 10Gi
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi

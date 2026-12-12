@@ -1,5 +1,5 @@
 {{- /*
-agent-core — the diagnostic agent (k8s/agent-core.yaml): Alertmanager webhook,
+agent-core — the diagnostic agent: Alertmanager webhook,
 investigation worker and the reports API the panel reads.
 
 One replica, Recreate: the investigation queue and the SSE broadcaster live in

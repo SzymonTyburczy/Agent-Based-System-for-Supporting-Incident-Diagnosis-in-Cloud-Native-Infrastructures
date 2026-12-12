@@ -53,15 +53,37 @@ class ToolSchema:
 
 
 @dataclass
+class TokenUsage:
+    """Token counts reported by an LLM provider for one completion call."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    cache_creation_input_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+@dataclass
 class LLMResponse:
     content: str | None
     tool_calls: list[ToolCall]
     raw: Any = None  # raw provider response, useful for logging/debugging
     finish_reason: str | None = None
+    model: str | None = None
+    usage: TokenUsage | None = None
 
 
 class LLMProvider(ABC):
     """Abstraction over any LLM backend that supports function/tool calling."""
+
+    provider_name: str = "unknown"
+
+    @property
+    def model_name(self) -> str | None:
+        return getattr(self, "_model", None)
 
     @abstractmethod
     async def complete(

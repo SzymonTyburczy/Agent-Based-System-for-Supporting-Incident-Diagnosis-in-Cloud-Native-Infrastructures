@@ -9,6 +9,7 @@ from agent_core.llm.base import (
     LLMResponse,
     Message,
     Role,
+    TokenUsage,
     ToolCall,
     ToolSchema,
 )
@@ -26,6 +27,8 @@ class AnthropicProvider(LLMProvider):
     unaware of it.
     """
 
+    provider_name = "anthropic"
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -42,7 +45,7 @@ class AnthropicProvider(LLMProvider):
     ) -> LLMResponse:
         system, anth_messages = _split_system(messages)
         anth_tools = [_to_anthropic_tool(t) for t in tools] if tools else []
-        max_tokens = kwargs.pop("max_tokens", 1024)
+        max_tokens = kwargs.pop("max_tokens", 10000)
 
         response = await self._client.messages.create(
             model=self._model,
@@ -68,7 +71,20 @@ class AnthropicProvider(LLMProvider):
             tool_calls=tool_calls,
             raw=response,
             finish_reason=response.stop_reason,
+            model=getattr(response, "model", None) or self._model,
+            usage=_extract_anthropic_usage(getattr(response, "usage", None)),
         )
+
+
+def _extract_anthropic_usage(raw_usage: Any) -> TokenUsage | None:
+    if raw_usage is None:
+        return None
+    return TokenUsage(
+        input_tokens=int(getattr(raw_usage, "input_tokens", 0) or 0),
+        output_tokens=int(getattr(raw_usage, "output_tokens", 0) or 0),
+        cache_read_input_tokens=int(getattr(raw_usage, "cache_read_input_tokens", 0) or 0),
+        cache_creation_input_tokens=int(getattr(raw_usage, "cache_creation_input_tokens", 0) or 0),
+    )
 
 
 def _split_system(messages: list[Message]) -> tuple[str | None, list[dict]]:

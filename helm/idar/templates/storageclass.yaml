@@ -1,5 +1,5 @@
 {{- /*
-Optional cluster-wide StorageClass (k8s/01-storage-class.yaml). The
+Optional cluster-wide StorageClass. The
 provisioner must already run in the cluster.
 */ -}}
 {{- if .Values.storageClass.create }}

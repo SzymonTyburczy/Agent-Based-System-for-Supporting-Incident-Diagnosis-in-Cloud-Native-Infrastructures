@@ -2,7 +2,7 @@
 
 This directory contains an automated, **"Everything-as-Code"** local Kubernetes deployment stack designed to validate AI-based diagnostic agents for cloud-native infrastructures.
 
-It deploys a complete e-commerce microservices application (**OpenTelemetry Demo**) alongside a full **Observability Stack** (Prometheus, Grafana, Loki, Promtail, Tempo) and an official **Grafana Model Context Protocol (MCP) Server** running in read-only mode for AI diagnostic assistants.
+It deploys a complete e-commerce microservices application (**OpenTelemetry Demo**) alongside a full **Observability Stack** (Prometheus, Grafana, Loki, Promtail, Tempo), **Langfuse** (self-hosted LLM observability), and an official **Grafana Model Context Protocol (MCP) Server** running in read-only mode for AI diagnostic assistants.
 
 ---
 
@@ -28,9 +28,15 @@ Run the bash deployment script:
 ./example-infrastructure/scripts/bash/deploy-stack.sh
 ```
 
+> **Optional:** To skip installing self-hosted Langfuse (and its `cert-manager` / `clickhouse-operator` dependencies) on smaller workstations, pass `-SkipLangfuse` (PowerShell) or `--skip-langfuse` (Bash).
+
 > **Note:** Both scripts automatically start persistent port forwarding at the end of deployment. If your cluster reboots or you close the port forwarding windows, you can restart port forwarding at any time without redeploying:
 > - **Windows:** `.\example-infrastructure\scripts\windows\start-port-forwards.ps1`
 > - **Bash:** `./example-infrastructure/scripts/bash/start-port-forwards.sh`
+>
+> **Stopping / Teardown:**
+> - **Windows:** `.\example-infrastructure\scripts\windows\stop-stack.ps1` (stops local agent processes & port forwards; add `-Full` to uninstall Helm releases and delete namespaces, or `-Full -Yes` to skip confirmation)
+> - **Bash:** `./example-infrastructure/scripts/bash/stop-stack.sh` (stops local agent processes & port forwards; add `--full` to uninstall Helm releases and delete namespaces, or `--full -y` to skip confirmation)
 
 ---
 
@@ -45,6 +51,7 @@ Once deployed and port forwarding is active, the following services are availabl
 | **Grafana MCP Server (SSE)** | http://localhost:8000/sse | Model Context Protocol Server for AI Agents (`--disable-write`) |
 | **Prometheus API & UI** | http://localhost:9090 | Direct Prometheus expression browser |
 | **Alertmanager UI** | http://localhost:9093 | Active alert groups and routing |
+| **Langfuse UI** | http://localhost:3001 | Self-hosted LLM observability (`langfuse-web` in namespace `langfuse`) |
 
 ---
 
@@ -82,19 +89,23 @@ Configure your MCP client (Cursor, Claude Desktop, custom Python RAG/agent) to c
 ```text
 example-infrastructure/
 ├── README.md                          # This documentation
+├── observability/                     # ServiceMonitor + Grafana dashboard for agent-core
 ├── scripts/
 │   ├── windows/
 │   │   ├── deploy-stack.ps1           # Full automated deployment & upgrade script
-│   │   └── start-port-forwards.ps1    # Persistent port forwarding for Windows
+│   │   ├── start-port-forwards.ps1    # Persistent port forwarding for Windows
+│   │   └── stop-stack.ps1             # Stop port forwards / full teardown for Windows
 │   └── bash/
 │       ├── deploy-stack.sh            # Full automated deployment script for Bash
-│       └── start-port-forwards.sh     # Background port forwarding for Linux/macOS
+│       ├── start-port-forwards.sh     # Background port forwarding for Linux/macOS
+│       └── stop-stack.sh              # Stop port forwards / full teardown for Bash
 └── values/                            # Declarative Helm Values Configuration
     ├── grafana-mcp-values.yaml        # Grafana MCP Server read-only config
     ├── prom-values.yaml               # Kube-Prometheus-Stack & Grafana settings
     ├── loki-values.yaml               # Loki log store settings
     ├── promtail-values.yaml           # Promtail log daemonset collector
     ├── tempo-values.yaml              # Tempo distributed tracing engine
+    ├── langfuse-values.yaml           # Self-hosted Langfuse (v4 via langfuse-k8s v2.0.0)
     └── otel-demo-values.yaml          # OpenTelemetry Demo resource limits & config
 ```
 
