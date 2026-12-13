@@ -120,7 +120,7 @@ if (-not $Full) {
 # --- Layer 3: Helm releases + manifests + namespaces (destructive) ----------
 
 if (-not (Get-Command kubectl -ErrorAction SilentlyContinue) -or -not (Get-Command helm -ErrorAction SilentlyContinue)) {
-    Write-Error "kubectl and/or helm not found on PATH — cannot tear down the cluster."
+    Write-Error "kubectl and/or helm not found on PATH - cannot tear down the cluster."
     exit 1
 }
 
@@ -151,7 +151,7 @@ Write-Step "Qdrant/Ollama volumes, Langfuse DB/ClickHouse/S3, Loki/Prometheus/Te
 if (-not $Yes) {
     $confirm = Read-Host "Type 'yes' to continue"
     if ($confirm -ne "yes") {
-        Write-Step "Aborted — nothing was uninstalled."
+        Write-Step "Aborted - nothing was uninstalled."
         exit 0
     }
 }
@@ -199,5 +199,5 @@ foreach ($ns in $Namespaces) {
 
 Write-Step "Namespace deletion requested in the background (--wait=false)."
 Write-Step "Check progress with: kubectl get namespaces"
-Write-Step "The Kubernetes cluster itself is still running — disable it manually in"
+Write-Step "The Kubernetes cluster itself is still running - disable it manually in"
 Write-Step "Docker Desktop > Settings > Kubernetes if you also want to reclaim its VM."
