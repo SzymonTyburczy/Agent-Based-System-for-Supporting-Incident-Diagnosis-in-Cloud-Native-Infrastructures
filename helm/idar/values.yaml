@@ -349,7 +349,7 @@ agentCore:
     OLLAMA_MODEL: llama3.2:3b
     MCP_GRAFANA_URL: http://grafana-mcp.observability.svc.cluster.local:8000/sse
     MCP_GRAFANA_TOOL_PREFIX: grafana_
-    MCP_GRAFANA_TOOL_ALLOWLIST: list_datasources,check_datasources_health,query_prometheus,query_prometheus_histogram,list_prometheus_metric_names,list_prometheus_metric_metadata,list_prometheus_label_names,list_prometheus_label_values,query_loki_logs,query_loki_stats,query_loki_patterns,analyze_loki_labels,list_loki_label_names,list_loki_label_values,search_dashboards,get_dashboard_by_uid,get_dashboard_panel_queries,get_dashboard_summary,alerting_manage_rules
+    MCP_GRAFANA_TOOL_ALLOWLIST: list_datasources,check_datasources_health,query_prometheus,query_prometheus_histogram,list_prometheus_metric_names,list_prometheus_metric_metadata,list_prometheus_label_names,list_prometheus_label_values,query_loki_logs,query_loki_stats,query_loki_patterns,analyze_loki_labels,list_loki_label_names,list_loki_label_values,search_tempo_traces,get_tempo_trace,search_dashboards,get_dashboard_by_uid,get_dashboard_panel_queries,get_dashboard_summary,alerting_manage_rules
     AGENT_MAX_ITERATIONS: "12"
     # Built-in prompt profile (agent_core/environments/). Ignored when
     # environmentProfile.files is set below.
