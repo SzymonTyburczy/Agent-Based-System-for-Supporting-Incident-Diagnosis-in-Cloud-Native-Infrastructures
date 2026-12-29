@@ -255,7 +255,9 @@ async def lifespan(app: FastAPI):
     state.broadcaster = ReportEventBroadcaster()
     logger.info("LLM provider: %s", settings.llm_provider)
 
-    mcp = MCPServerConnection(settings.mcp_grafana_url, name="grafana")
+    mcp = MCPServerConnection(
+        settings.mcp_grafana_url, name="grafana", timeout=settings.mcp_timeout_seconds
+    )
     await mcp.__aenter__()
     state.mcp = mcp
     state.registry = await build_registry(settings, mcp)

@@ -31,8 +31,9 @@ class OpenAIProvider(LLMProvider):
         api_key: str | None = None,
         model: str = "gpt-4.1",
         base_url: str | None = None,
+        timeout: float = 120,
     ) -> None:
-        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url)
+        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
         self._model = model
 
     async def complete(

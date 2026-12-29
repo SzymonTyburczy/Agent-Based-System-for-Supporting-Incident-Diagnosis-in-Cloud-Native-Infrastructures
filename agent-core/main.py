@@ -269,7 +269,9 @@ async def main() -> None:
     logger.info("LLM provider: %s", settings.llm_provider)
 
     try:
-        async with MCPServerConnection(settings.mcp_grafana_url, name="grafana") as mcp:
+        async with MCPServerConnection(
+            settings.mcp_grafana_url, name="grafana", timeout=settings.mcp_timeout_seconds
+        ) as mcp:
             registry = await build_registry(settings, mcp)
             alerting_tool_name = f"{settings.mcp_grafana_tool_prefix}alerting_manage_rules"
 

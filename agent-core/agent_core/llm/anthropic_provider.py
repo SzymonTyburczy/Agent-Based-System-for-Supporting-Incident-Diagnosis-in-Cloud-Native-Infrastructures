@@ -33,8 +33,9 @@ class AnthropicProvider(LLMProvider):
         self,
         api_key: str | None = None,
         model: str = "claude-sonnet-4-6",
+        timeout: float = 120,
     ) -> None:
-        self._client = AsyncAnthropic(api_key=api_key)
+        self._client = AsyncAnthropic(api_key=api_key, timeout=timeout)
         self._model = model
 
     async def complete(

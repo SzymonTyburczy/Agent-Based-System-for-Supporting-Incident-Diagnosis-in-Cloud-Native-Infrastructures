@@ -32,11 +32,18 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
 
+    # Limit for one attempt of a model request; the SDKs retry twice. A silent
+    # model costs an investigation about six times this (diagnosis and report
+    # request, three attempts each) before the next alert is taken.
+    llm_timeout_seconds: float = Field(default=120, gt=0, le=600)
+
     # Address of the Grafana MCP server exposed by the reference
     # observability infrastructure module
     # (Grafana MCP Server (SSE): http://localhost:8000/sse, --disable-write: true)
     mcp_grafana_url: str = "http://localhost:8000/sse"
     mcp_grafana_tool_prefix: str = "grafana_"
+    # Limit for one request to the MCP server, including a single tool call.
+    mcp_timeout_seconds: float = Field(default=60, gt=0, le=600)
 
     # The mcp-grafana server can return 60+ tools (on-call scheduling,
     # incidents, plugins, provisioning, snapshots, ...), of which only a
@@ -162,18 +169,28 @@ def build_provider(settings: Settings) -> LLMProvider:
     if settings.llm_provider == "openai":
         from agent_core.llm.openai_provider import OpenAIProvider
 
-        return OpenAIProvider(api_key=settings.openai_api_key, model=settings.openai_model)
+        return OpenAIProvider(
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
+            timeout=settings.llm_timeout_seconds,
+        )
 
     if settings.llm_provider == "anthropic":
         from agent_core.llm.anthropic_provider import AnthropicProvider
 
         return AnthropicProvider(
-            api_key=settings.anthropic_api_key, model=settings.anthropic_model
+            api_key=settings.anthropic_api_key,
+            model=settings.anthropic_model,
+            timeout=settings.llm_timeout_seconds,
         )
 
     if settings.llm_provider == "ollama":
         from agent_core.llm.ollama_provider import OllamaProvider
 
-        return OllamaProvider(base_url=settings.ollama_base_url, model=settings.ollama_model)
+        return OllamaProvider(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            timeout=settings.llm_timeout_seconds,
+        )
 
     raise ValueError(f"Unknown LLM_PROVIDER: '{settings.llm_provider}'")

@@ -12,6 +12,7 @@ MCP-specific logic in the agent loop or in the ToolRegistry.
 from __future__ import annotations
 
 from contextlib import AsyncExitStack
+from datetime import timedelta
 from typing import Any, Callable, Iterable
 
 from mcp import ClientSession
@@ -74,10 +75,12 @@ class MCPServerConnection:
         *,
         name: str = "mcp",
         headers: dict[str, str] | None = None,
+        timeout: float = 60,
     ) -> None:
         self.url = url
         self.name = name
         self.headers = headers or {}
+        self.timeout = timeout
         self._stack = AsyncExitStack()
         self.session: ClientSession | None = None
 
@@ -85,7 +88,11 @@ class MCPServerConnection:
         read, write = await self._stack.enter_async_context(
             sse_client(self.url, headers=self.headers)
         )
-        self.session = await self._stack.enter_async_context(ClientSession(read, write))
+        # Without a read timeout a hung tool would stall the investigation
+        # queue for good: the SDK waits for the response indefinitely.
+        self.session = await self._stack.enter_async_context(
+            ClientSession(read, write, read_timeout_seconds=timedelta(seconds=self.timeout))
+        )
         await self.session.initialize()
         return self
 

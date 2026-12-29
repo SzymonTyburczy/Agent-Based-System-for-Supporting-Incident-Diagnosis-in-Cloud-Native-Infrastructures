@@ -19,9 +19,11 @@ class OllamaProvider(OpenAIProvider):
         self,
         base_url: str = "http://localhost:11434",
         model: str = "llama3.1",
+        timeout: float = 120,
     ) -> None:
         super().__init__(
             api_key="ollama",  # Ollama does not validate the key, but the client requires one
             model=model,
             base_url=f"{base_url.rstrip('/')}/v1",
+            timeout=timeout,
         )
