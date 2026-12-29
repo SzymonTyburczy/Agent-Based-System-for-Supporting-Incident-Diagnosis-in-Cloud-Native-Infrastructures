@@ -11,7 +11,8 @@ MCP-specific logic in the agent loop or in the ToolRegistry.
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack
+import asyncio
+import logging
 from datetime import timedelta
 from typing import Any, Callable, Iterable
 
@@ -20,13 +21,15 @@ from mcp.client.sse import sse_client
 
 from agent_core.tools.base import Tool, ToolResult
 
+logger = logging.getLogger(__name__)
+
 
 class MCPTool(Tool):
     """Adapter that exposes a single MCP-server tool through the internal Tool interface."""
 
     def __init__(
         self,
-        session: ClientSession,
+        session: ClientSession | MCPServerConnection,
         *,
         name: str,
         remote_name: str,
@@ -43,7 +46,9 @@ class MCPTool(Tool):
         try:
             result = await self._session.call_tool(self.remote_name, arguments=kwargs)
         except Exception as exc:
-            return ToolResult(success=False, error=f"MCP call failed: {exc}")
+            # Some transport errors have no message of their own.
+            reason = str(exc) or type(exc).__name__
+            return ToolResult(success=False, error=f"MCP call failed: {reason}")
 
         text = _extract_text(result)
         if getattr(result, "isError", False):
@@ -81,23 +86,94 @@ class MCPServerConnection:
         self.name = name
         self.headers = headers or {}
         self.timeout = timeout
-        self._stack = AsyncExitStack()
         self.session: ClientSession | None = None
+        self._serving: asyncio.Task | None = None
+        self._closing = asyncio.Event()
 
     async def __aenter__(self) -> "MCPServerConnection":
-        read, write = await self._stack.enter_async_context(
-            sse_client(self.url, headers=self.headers)
-        )
-        # Without a read timeout a hung tool would stall the investigation
-        # queue for good: the SDK waits for the response indefinitely.
-        self.session = await self._stack.enter_async_context(
-            ClientSession(read, write, read_timeout_seconds=timedelta(seconds=self.timeout))
-        )
-        await self.session.initialize()
+        await self._open()
         return self
 
     async def __aexit__(self, *exc_info: Any) -> None:
-        await self._stack.aclose()
+        await self._close()
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Calls a remote tool, reconnecting once if the connection is lost.
+
+        A failed call does not prove that: a slow tool times out on a healthy
+        connection, so the server is pinged first. Repeating the call is safe
+        because the agent only reads (the reference server runs with
+        --disable-write). Calls are expected one at a time, as the agent
+        runs a single investigation at once.
+        """
+        try:
+            if self.session is not None:
+                return await self.session.call_tool(name, arguments=arguments)
+        except Exception:
+            if await self._is_alive():
+                raise
+
+        logger.warning("Connection to MCP server '%s' lost, reconnecting.", self.name)
+        await self._close()
+        try:
+            await self._open()
+        except Exception as exc:
+            raise ConnectionError(f"MCP server '{self.name}' is unreachable") from exc
+        return await self.session.call_tool(name, arguments=arguments)
+
+    async def _is_alive(self) -> bool:
+        try:
+            async with asyncio.timeout(min(self.timeout, 5)):
+                await self.session.send_ping()
+        except Exception:
+            return False
+        return True
+
+    async def _open(self) -> None:
+        self._closing = asyncio.Event()
+        ready = asyncio.get_running_loop().create_future()
+        self._serving = asyncio.create_task(self._serve(ready))
+        try:
+            async with asyncio.timeout(self.timeout):
+                await ready
+        except BaseException:
+            await self._close()
+            raise
+
+    async def _serve(self, ready: asyncio.Future) -> None:
+        """Owns one connection for its whole life. The SDK's context managers
+        must be left by the task that entered them, and a reconnect is
+        triggered by a different task than the first connect.
+        """
+        try:
+            async with sse_client(self.url, headers=self.headers) as (read, write):
+                # Without a read timeout a hung tool would stall the
+                # investigation queue: the SDK waits indefinitely.
+                async with ClientSession(
+                    read, write, read_timeout_seconds=timedelta(seconds=self.timeout)
+                ) as session:
+                    await session.initialize()
+                    self.session = session
+                    ready.set_result(None)
+                    await self._closing.wait()
+        except Exception as exc:
+            if ready.done():
+                logger.debug("Connection to MCP server '%s' ended: %s", self.name, exc)
+            else:
+                ready.set_exception(exc)
+        finally:
+            if not ready.done():
+                ready.set_exception(ConnectionError("MCP connection closed during setup"))
+
+    async def _close(self) -> None:
+        task, self._serving = self._serving, None
+        if task is None:
+            return
+        self._closing.set()
+        if self.session is None:
+            task.cancel()  # still connecting, so not waiting for _closing yet
+        self.session = None
+        await asyncio.wait({task})
 
     async def discover_tools(
         self,
@@ -141,7 +217,7 @@ class MCPServerConnection:
             local_name = f"{prefix}{remote_tool.name}" if prefix else remote_tool.name
             tools.append(
                 MCPTool(
-                    self.session,
+                    self,  # not the session, which a reconnect replaces
                     name=local_name,
                     remote_name=remote_tool.name,
                     description=remote_tool.description,
@@ -150,9 +226,7 @@ class MCPServerConnection:
             )
 
         if skipped:
-            import logging
-
-            logging.getLogger(__name__).info(
+            logger.info(
                 "Skipped %d/%d tools from MCP server '%s' (outside the allowlist/predicate).",
                 skipped,
                 len(listed.tools),
