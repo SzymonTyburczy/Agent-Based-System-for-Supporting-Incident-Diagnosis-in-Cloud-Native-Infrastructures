@@ -132,6 +132,7 @@ async def test_hung_tool_call_is_cut_off_by_the_timeout(server):
     async with MCPServerConnection(server.url, timeout=1) as connection:
         tools = await _tools(connection)
 
+        session = connection.session
         started = time.monotonic()
         result = await tools["hang"].execute()
         elapsed = time.monotonic() - started
@@ -139,21 +140,37 @@ async def test_hung_tool_call_is_cut_off_by_the_timeout(server):
         assert not result.success
         assert "Timed out" in result.error
         assert elapsed < 5
-        # One slow tool does not take the connection down.
+        # One slow tool does not take the connection down or reconnect it.
+        assert (await tools["ping"].execute()).success
+        assert connection.session is session
+
+
+async def test_tools_work_again_after_a_server_restart(server):
+    async with MCPServerConnection(server.url, timeout=10) as connection:
+        tools = await _tools(connection)
         assert (await tools["ping"].execute()).success
 
-
-async def test_connection_is_not_restored_after_a_server_restart(server):
-    """Documents a limitation: only a restart of the agent reconnects."""
-    async with MCPServerConnection(server.url, timeout=2) as connection:
-        tools = await _tools(connection)
         server.stop()
         server.start()
+        result = await tools["ping"].execute()
 
-        assert not (await tools["ping"].execute()).success
+        assert result.success
+        assert result.data == "pong"
 
-    async with MCPServerConnection(server.url, timeout=10) as fresh:
-        assert (await (await _tools(fresh))["ping"].execute()).success
+
+async def test_tools_recover_after_the_server_was_down(server):
+    async with MCPServerConnection(server.url, timeout=10) as connection:
+        tools = await _tools(connection)
+        server.stop()
+
+        # Twice: the second call starts with no session at all.
+        for _ in range(2):
+            result = await tools["ping"].execute()
+            assert not result.success
+            assert "unreachable" in result.error
+
+        server.start()
+        assert (await tools["ping"].execute()).success
 
 
 def test_mcp_timeout_is_configurable():
