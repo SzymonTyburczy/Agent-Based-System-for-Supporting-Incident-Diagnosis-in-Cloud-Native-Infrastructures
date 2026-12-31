@@ -497,6 +497,13 @@ file name again. Then run step 8's DELETE.
 
 ## Automated tests without live infrastructure
 
+The [component-tests workflow](../.github/workflows/component-tests.yaml) runs
+on every pull request and push to `main`. GitHub Actions reports separate results
+for `agent-core`, `doc-converter`, `server` (pytest on Python 3.12) and `client`
+(Vitest on Node.js 24). The converter tests inject a fake pipeline, so CI skips
+the Docling package. The server uses the default pytest selection, which excludes
+tests marked `slow` or `integration`.
+
 The backend tests use fake providers, mocked MCP sessions, and isolated report stores.
 They do not require a running cluster or live LLM requests. From the repository root,
 with Python 3.11+ and Node/npm installed:
@@ -572,7 +579,7 @@ uv run python -m pytest -q
 cd ..
 ```
 
-Two `slow` tests (`uv run python -m pytest -q -m slow`) call the real
+Five `slow` test cases (`uv run python -m pytest -q -m slow`) call the real
 `qwen3-embedding:0.6b` through Ollama and are deselected by default.
 
 The Helm chart is checked without a cluster using `helm lint --strict` and schema

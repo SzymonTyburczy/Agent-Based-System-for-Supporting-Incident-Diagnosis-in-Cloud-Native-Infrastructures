@@ -1,0 +1,59 @@
+name: component-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: pytest (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [agent-core, doc-converter, server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv==0.12.5
+      - name: Install agent dependencies
+        if: matrix.component == 'agent-core'
+        run: uv pip install --system '.[dev]'
+      - name: Install converter dependencies
+        if: matrix.component == 'doc-converter'
+        # Tests inject a fake pipeline, so they do not need Docling or PyTorch.
+        run: echo docling | uv pip install --system --excludes - '.[dev]'
+      - name: Run pytest
+        if: matrix.component != 'server'
+        run: python -m pytest -q
+      - name: Run knowledge-base tests with locked dependencies
+        if: matrix.component == 'server'
+        env:
+          UV_PYTHON_PREFERENCE: system
+        run: uv run --locked python -m pytest -q
+
+  client:
+    name: Vitest (client)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm test
